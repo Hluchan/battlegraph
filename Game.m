@@ -46,6 +46,26 @@ classdef Game < handle
             p = obj.Players(3 - obj.CurrentIndex);
         end
 
+        function d = shotDirection(obj)
+            % +1 = strela letí doprava, -1 = doľava (vždy k súperovi)
+            d = sign(obj.opponent().X - obj.currentPlayer().X);
+            if d == 0
+                d = 1;
+            end
+        end
+
+        function [dx, dy] = offset(obj, x, y)
+            % bod (x, y) v súradniciach strely hráča na ťahu
+            s = obj.currentPlayer();
+            dx = obj.shotDirection() * (x - s.X);
+            dy = y - s.Y;
+        end
+
+        function [dx, dy] = opponentOffset(obj)
+            t = obj.opponent();
+            [dx, dy] = obj.offset(t.X, t.Y);
+        end
+
         function shot = preview(obj, expr)
             % dráha bez vyhodnotenia ťahu (náhľad v GUI)
             shot = obj.prepareShot(expr);
@@ -88,15 +108,9 @@ classdef Game < handle
 
     methods (Access = private)
         function shot = prepareShot(obj, expr)
-            shooter = obj.currentPlayer();
-            target = obj.opponent();
-            direction = sign(target.X - shooter.X);
-            if direction == 0
-                direction = 1;
-            end
             shot = Shot(expr);
-            shot.computePath(shooter, direction, obj.Map.Obstacles, obj.Players, ...
-                obj.Map.XLim, obj.Map.YLim);
+            shot.computePath(obj.currentPlayer(), obj.shotDirection(), ...
+                obj.Map.Obstacles, obj.Players, obj.Map.XLim, obj.Map.YLim);
         end
 
         function event = resolveHit(obj, shooter, target)

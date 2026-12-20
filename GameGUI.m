@@ -2,7 +2,6 @@ classdef GameGUI < handle
     properties (Constant)
         AnimPoints = 15       % bodov dráhy na jeden snímok animácie
         RandomObstacles = 8
-        PreviewLength = 5     % dĺžka náhľadu dráhy
         % {popis tlačidla, vkladaný text}, poradie po riadkoch (5 v riadku)
         Builder = { ...
             "sin", "sin(";  "cos", "cos(";  "tan", "tan(";  "exp", "exp(";  "log", "log(";
@@ -11,27 +10,59 @@ classdef GameGUI < handle
             "4", "4";  "5", "5";  "6", "6";  "*", "*";  ")", ")";
             "1", "1";  "2", "2";  "3", "3";  "−", "-";  "⌫", "<BS>";
             "0", "0";  ".", ".";  "+", "+";  "C", "<CLR>"}
+        HelpText = [ ...
+            "PRAVIDLÁ"
+            "• Každý hráč má 3 HP, hráči sa striedajú. Kto začína, určí minca."
+            "• Zásah uberie súperovi 1 HP a zasiahnutý sa presunie na nové miesto."
+            "• Pri stave 1 HP : 1 HP začína DEATHMATCH na špeciálnej mape."
+            "  Po každom minutí sa hráči priblížia, prvý zásah vyhráva."
+            ""
+            "ZÁPIS FUNKCIE"
+            "• x je vzdialenosť od teba smerom k súperovi, strela začína v tebe."
+            "• Operátory + - * / ^ a zátvorky. Násobenie vždy cez *: 2*x, nie 2x."
+            "• Funkcie: sin cos tan exp log sqrt abs, konštanta pi."
+            "• Strela končí pri prekážke, okraji mapy, nedefinovanej hodnote"
+            "  (napr. log zo záporného čísla) alebo prudkom skoku (napr. tan)."
+            ""
+            "AKO MIERIŤ"
+            "• V paneli vidíš polohu súpera (Δx, Δy) a pod mapou polohu kurzora."
+            "• Priamka do súpera:"
+            "    (Δy/Δx)*x"
+            "• Oblúk, ktorý súpera stále trafí:"
+            "    (Δy/Δx)*x + k*x*(Δx - x)"
+            "    k > 0 ohne dráhu hore, k < 0 dole, výška v strede je k*Δx²/4."
+            "• Vlna, ktorá súpera stále trafí:"
+            "    (Δy/Δx)*x + a*sin(pi*x/Δx)"
+            "    a je výška vlny, s 2*pi namiesto pi vznikne tvar S."
+            "• Za Δx a Δy dosaď čísla z panela, napr. (4/30)*x + 0.03*x*(30 - x)."
+            ]
     end
 
     properties (SetAccess = private)
         Game
         Root (1,1) string
+        PreviewLength (1,1) double = 5     % Inf = celá dráha, 0 = bez náhľadu
         LastExpr (1,2) string = ["", ""]   % posledný výraz každého hráča
         Busy (1,1) logical = false         % prebieha animácia
         Fig
         Ax
         PhaseLabel
         TurnLabel
+        OffsetLabel
         ExprField
         FireButton
         StatusLabel
+        CursorLabel
         PreviewLine = []
         DefaultColor
     end
 
     methods
-        function obj = GameGUI(root, names, mapChoice)
+        function obj = GameGUI(root, names, mapChoice, previewLength)
             obj.Root = root;
+            if nargin > 3
+                obj.PreviewLength = previewLength;
+            end
             p1 = Player(names(1), 0, 0, [0 0.45 0.74]);
             p2 = Player(names(2), 0, 0, [0.85 0.33 0.1]);
             map = GameGUI.loadMap(root, mapChoice);
@@ -41,9 +72,19 @@ classdef GameGUI < handle
         end
     end
 
+    methods (Static)
+        function showHelp()
+            f = uifigure('Name', 'BattleGraph – Nápoveda', 'Position', [200 150 600 620]);
+            g = uigridlayout(f, [1 1]);
+            uitextarea(g, 'Editable', 'off', 'FontSize', 13, ...
+                'Value', cellstr(GameGUI.HelpText));
+        end
+    end
+
     methods (Access = private)
         function buildUI(obj)
-            obj.Fig = uifigure('Name', 'BattleGraph', 'Position', [100 100 1200 720]);
+            obj.Fig = uifigure('Name', 'BattleGraph', 'Position', [100 100 1200 720], ...
+                'WindowButtonMotionFcn', @(~, ~) obj.onMouseMove());
             g = uigridlayout(obj.Fig, [1 2]);
             g.ColumnWidth = {'1x', 300};
 
@@ -51,11 +92,16 @@ classdef GameGUI < handle
             obj.Ax.Toolbar.Visible = 'off';
             disableDefaultInteractivity(obj.Ax);
 
-            side = uigridlayout(g, [9 1]);
-            side.RowHeight = {30, 30, 22, 30, 210, 40, '1x', 36, 36};
+            side = uigridlayout(g, [11 1]);
+            side.RowHeight = {30, 30, 22, 26, 30, 210, 40, '1x', 22, 36, 36};
             obj.PhaseLabel = uilabel(side, 'FontWeight', 'bold');
             obj.TurnLabel = uilabel(side, 'FontSize', 16, 'FontWeight', 'bold');
-            uilabel(side, 'Text', 'f(x) =');
+            obj.OffsetLabel = uilabel(side, 'Text', '');
+
+            fr = uigridlayout(side, [1 2], 'Padding', 0, 'ColumnWidth', {'1x', 90});
+            uilabel(fr, 'Text', 'f(x) =');
+            uibutton(fr, 'Text', 'Nápoveda', 'ButtonPushedFcn', @(~, ~) GameGUI.showHelp());
+
             obj.ExprField = uieditfield(side, 'text', ...
                 'Placeholder', 'napr. 0.1*x + sin(x)', ...
                 'Tooltip', "Funkcie: sin cos tan exp log sqrt abs, konštanta pi. " + ...
@@ -73,10 +119,37 @@ classdef GameGUI < handle
                 'ButtonPushedFcn', @(~, ~) obj.onFire());
             obj.StatusLabel = uilabel(side, 'Text', '', 'WordWrap', 'on', ...
                 'VerticalAlignment', 'top');
+            obj.CursorLabel = uilabel(side, 'Text', '');
             uibutton(side, 'Text', 'Nová hra', 'ButtonPushedFcn', @(~, ~) obj.newGame());
             uibutton(side, 'Text', 'Zavrieť', 'ButtonPushedFcn', @(~, ~) delete(obj.Fig));
 
             obj.DefaultColor = obj.PhaseLabel.FontColor;   % farba podľa témy
+        end
+
+        function newGame(obj)
+            if obj.Busy
+                return
+            end
+            if isa(obj.Game.NormalMap, "RandomMap")
+                obj.Game.NormalMap.generate(GameGUI.RandomObstacles);
+            end
+            obj.Game.start();
+            obj.LastExpr = ["", ""];
+
+            obj.Busy = true;
+            obj.FireButton.Enable = 'off';
+            obj.StatusLabel.Text = "Hádže sa mincou...";
+            obj.redraw();
+            obj.coinFlip();
+            if ~isvalid(obj.Fig)
+                return
+            end
+
+            obj.Busy = false;
+            obj.StatusLabel.Text = "Začína " + obj.Game.currentPlayer().Name + ...
+                ". Ako mieriť, nájdeš v Nápovede.";
+            obj.FireButton.Enable = 'on';
+            obj.redraw();
         end
 
         function coinFlip(obj)
@@ -110,36 +183,10 @@ classdef GameGUI < handle
                 coin.XData = cx + R*abs(c)*cos(t);       % zúženie = otáčanie mince
                 coin.FaceColor = g.Players(side).Color;
                 label.String = g.Players(side).Name;
-                label.Visible = abs(c) > 0.3;            % text skryť, keď je minca z boku
+                label.Visible = abs(c) > 0.3;
                 pause(0.02);
             end
             pause(0.6);
-        end
-
-        function newGame(obj)
-            if obj.Busy
-                return
-            end
-            if isa(obj.Game.NormalMap, "RandomMap")
-                obj.Game.NormalMap.generate(GameGUI.RandomObstacles);
-            end
-            obj.Game.start();
-            obj.LastExpr = ["", ""];
-
-            obj.Busy = true;
-            obj.FireButton.Enable = 'off';
-            obj.StatusLabel.Text = "Hádže sa mincou...";
-            obj.redraw();
-            obj.coinFlip();
-            if ~isvalid(obj.Fig)
-                return
-            end
-
-            obj.Busy = false;
-            obj.StatusLabel.Text = "Začína " + obj.Game.currentPlayer().Name + ...
-                ". Skús napr. 0.2*x, 3*sin(x/2) alebo x^2/20.";
-            obj.FireButton.Enable = 'on';
-            obj.redraw();
         end
 
         function onBuilder(obj, txt)
@@ -160,12 +207,29 @@ classdef GameGUI < handle
             focus(obj.ExprField);
         end
 
+        function onMouseMove(obj)
+            g = obj.Game;
+            if obj.Busy || g.Phase == "over"
+                obj.CursorLabel.Text = "";
+                return
+            end
+            pt = obj.Ax.CurrentPoint(1, 1:2);
+            if pt(1) < g.Map.XLim(1) || pt(1) > g.Map.XLim(2) || ...
+               pt(2) < g.Map.YLim(1) || pt(2) > g.Map.YLim(2)
+                obj.CursorLabel.Text = "";
+                return
+            end
+            [dx, dy] = g.offset(pt(1), pt(2));
+            obj.CursorLabel.Text = sprintf("Kurzor: Δx = %.1f, Δy = %.1f", dx, dy);
+        end
+
         function updatePreview(obj, expr)
             if ~isempty(obj.PreviewLine) && isvalid(obj.PreviewLine)
                 delete(obj.PreviewLine);
             end
             obj.PreviewLine = [];
-            if obj.Busy || obj.Game.Phase == "over" || strlength(strtrim(expr)) == 0
+            if obj.PreviewLength <= 0 || obj.Busy || obj.Game.Phase == "over" || ...
+               strlength(strtrim(expr)) == 0
                 return
             end
             try
@@ -179,7 +243,7 @@ classdef GameGUI < handle
                 return
             end
             s = [0, cumsum(hypot(diff(x), diff(y)))];
-            keep = s <= GameGUI.PreviewLength;
+            keep = s <= obj.PreviewLength;
             obj.PreviewLine = plot(obj.Ax, x(keep), y(keep), '--', 'LineWidth', 1.5, ...
                 'Color', obj.Game.currentPlayer().Color);
         end
@@ -254,14 +318,18 @@ classdef GameGUI < handle
             if g.Phase == "over"
                 obj.TurnLabel.Text = "Víťaz: " + g.Winner.Name;
                 obj.TurnLabel.FontColor = g.Winner.Color;
+                obj.OffsetLabel.Text = "";
             elseif obj.Busy
                 obj.TurnLabel.Text = "Na ťahu: ?";      % počas hodu mincou
                 obj.TurnLabel.FontColor = obj.DefaultColor;
+                obj.OffsetLabel.Text = "";
                 obj.ExprField.Value = "";
             else
                 cur = g.currentPlayer();
                 obj.TurnLabel.Text = "Na ťahu: " + cur.Name;
                 obj.TurnLabel.FontColor = cur.Color;
+                [dx, dy] = g.opponentOffset();
+                obj.OffsetLabel.Text = sprintf("Súper: Δx = %.1f, Δy = %.1f", dx, dy);
                 plot(obj.Ax, cur.X, cur.Y, 'o', 'MarkerSize', 22, ...
                     'LineWidth', 2, 'Color', cur.Color);
                 obj.ExprField.Value = obj.LastExpr(g.CurrentIndex);
