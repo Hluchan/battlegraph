@@ -79,14 +79,64 @@ classdef GameGUI < handle
             obj.DefaultColor = obj.PhaseLabel.FontColor;   % farba podľa témy
         end
 
+        function coinFlip(obj)
+            g = obj.Game;
+            first = g.CurrentIndex;                 % už vybrané v Game.start
+            sideA = randi(2);                       % strana, ktorou minca začína
+            % párny počet polotáčok skončí na strane A, nepárny na opačnej
+            halfTurns = 2*randi([3 5]) + (sideA ~= first);
+
+            cx = mean(g.Map.XLim);
+            cy = mean(g.Map.YLim);
+            R = 4;
+            t = linspace(0, 2*pi, 60);
+            coin = fill(obj.Ax, cx + R*cos(t), cy + R*sin(t), g.Players(sideA).Color, ...
+                'EdgeColor', 'w', 'LineWidth', 2);
+            label = text(obj.Ax, cx, cy, g.Players(sideA).Name, ...
+                'HorizontalAlignment', 'center', 'FontWeight', 'bold', ...
+                'FontSize', 14, 'Color', 'w');
+
+            for s = linspace(0, 1, 50)
+                if ~isvalid(obj.Fig)
+                    return
+                end
+                th = pi * halfTurns * (1 - (1 - s)^2);   % spomaľovanie ku koncu
+                c = cos(th);
+                if c >= 0
+                    side = sideA;
+                else
+                    side = 3 - sideA;
+                end
+                coin.XData = cx + R*abs(c)*cos(t);       % zúženie = otáčanie mince
+                coin.FaceColor = g.Players(side).Color;
+                label.String = g.Players(side).Name;
+                label.Visible = abs(c) > 0.3;            % text skryť, keď je minca z boku
+                pause(0.02);
+            end
+            pause(0.6);
+        end
+
         function newGame(obj)
+            if obj.Busy
+                return
+            end
             if isa(obj.Game.NormalMap, "RandomMap")
                 obj.Game.NormalMap.generate(GameGUI.RandomObstacles);
             end
             obj.Game.start();
             obj.LastExpr = ["", ""];
+
+            obj.Busy = true;
+            obj.FireButton.Enable = 'off';
+            obj.StatusLabel.Text = "Hádže sa mincou...";
+            obj.redraw();
+            obj.coinFlip();
+            if ~isvalid(obj.Fig)
+                return
+            end
+
             obj.Busy = false;
-            obj.StatusLabel.Text = "Nová hra. Začína " + obj.Game.currentPlayer().Name + ...
+            obj.StatusLabel.Text = "Začína " + obj.Game.currentPlayer().Name + ...
                 ". Skús napr. 0.2*x, 3*sin(x/2) alebo x^2/20.";
             obj.FireButton.Enable = 'on';
             obj.redraw();
@@ -204,6 +254,10 @@ classdef GameGUI < handle
             if g.Phase == "over"
                 obj.TurnLabel.Text = "Víťaz: " + g.Winner.Name;
                 obj.TurnLabel.FontColor = g.Winner.Color;
+            elseif obj.Busy
+                obj.TurnLabel.Text = "Na ťahu: ?";      % počas hodu mincou
+                obj.TurnLabel.FontColor = obj.DefaultColor;
+                obj.ExprField.Value = "";
             else
                 cur = g.currentPlayer();
                 obj.TurnLabel.Text = "Na ťahu: " + cur.Name;
