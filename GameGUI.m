@@ -12,29 +12,29 @@ classdef GameGUI < handle
             "0", "0";  ".", ".";  "+", "+";  "C", "<CLR>"}
         HelpText = [ ...
             "PRAVIDLÁ"
-            "• Každý hráč má 3 HP, hráči sa striedajú. Kto začína, určí minca."
-            "• Zásah uberie súperovi 1 HP a zasiahnutý sa presunie na nové miesto."
-            "• Pri stave 1 HP : 1 HP začína DEATHMATCH na špeciálnej mape."
+            " Každý hráč má nastavený počet HP (v menu), hráči sa striedajú. Kto začína, určí minca."
+            " Zásah uberie súperovi 1 HP a zasiahnutý sa presunie na nové miesto."
+            " Pri stave 1 HP : 1 HP začína DEATHMATCH na špeciálnej mape."
             "  Po každom minutí sa hráči priblížia, prvý zásah vyhráva."
             ""
             "ZÁPIS FUNKCIE"
-            "• x je vzdialenosť od teba smerom k súperovi, strela začína v tebe."
-            "• Operátory + - * / ^ a zátvorky. Násobenie vždy cez *: 2*x, nie 2x."
-            "• Funkcie: sin cos tan exp log sqrt abs, konštanta pi."
-            "• Strela končí pri prekážke, okraji mapy, nedefinovanej hodnote"
+            " x je vzdialenosť od teba smerom k súperovi, strela začína v tebe."
+            " Operátory + - * / ^ a zátvorky. Násobenie vždy cez *: 2*x, nie 2x."
+            " Funkcie: sin cos tan exp log sqrt abs, konštanta pi."
+            " Strela končí pri prekážke, okraji mapy, nedefinovanej hodnote"
             "  (napr. log zo záporného čísla) alebo prudkom skoku (napr. tan)."
             ""
             "AKO MIERIŤ"
-            "• V paneli vidíš polohu súpera (Δx, Δy) a pod mapou polohu kurzora."
-            "• Priamka do súpera:"
+            " V paneli vidíš polohu súpera (Δx, Δy) a pod mapou polohu kurzora."
+            " Priamka do súpera:"
             "    (Δy/Δx)*x"
-            "• Oblúk, ktorý súpera stále trafí:"
+            " Oblúk, ktorý súpera stále trafí:"
             "    (Δy/Δx)*x + k*x*(Δx - x)"
             "    k > 0 ohne dráhu hore, k < 0 dole, výška v strede je k*Δx²/4."
-            "• Vlna, ktorá súpera stále trafí:"
+            " Vlna, ktorá súpera stále trafí:"
             "    (Δy/Δx)*x + a*sin(pi*x/Δx)"
             "    a je výška vlny, s 2*pi namiesto pi vznikne tvar S."
-            "• Za Δx a Δy dosaď čísla z panela, napr. (4/30)*x + 0.03*x*(30 - x)."
+            " Za Δx a Δy dosaď čísla z panela, napr. (4/30)*x + 0.03*x*(30 - x)."
             ]
     end
 
@@ -55,18 +55,29 @@ classdef GameGUI < handle
         CursorLabel
         PreviewLine = []
         DefaultColor
+        History
+        OnMapSaved = []
+        SaveMapButton
     end
 
     methods
-        function obj = GameGUI(root, names, mapChoice, previewLength)
-            obj.Root = root;
-            if nargin > 3
-                obj.PreviewLength = previewLength;
+        function obj = GameGUI(root, names, mapChoice, opts)
+            arguments
+                root (1,1) string
+                names (1,2) string
+                mapChoice (1,1) string
+                opts.HP (1,1) double {mustBeInteger, mustBeInRange(opts.HP, 1, 5)} = 3
+                opts.PreviewLength (1,1) double {mustBeNonnegative} = 5
+                opts.OnMapSaved = []
             end
+            obj.Root = root;
+            obj.PreviewLength = opts.PreviewLength;
+            obj.OnMapSaved = opts.OnMapSaved;
+            obj.History = MatchHistory(fullfile(root, "data"));
             p1 = Player(names(1), 0, 0, [0 0.45 0.74]);
             p2 = Player(names(2), 0, 0, [0.85 0.33 0.1]);
             map = GameGUI.loadMap(root, mapChoice);
-            obj.Game = Game([p1, p2], map, fullfile(root, "maps", "deathmatch"));
+            obj.Game = Game([p1, p2], map, fullfile(root, "maps", "deathmatch"), opts.HP);
             obj.buildUI();
             obj.newGame();
         end
@@ -82,6 +93,35 @@ classdef GameGUI < handle
     end
 
     methods (Access = private)
+        function saveHistory(obj)
+            try
+                obj.History.record(obj.Game);
+            catch err
+                obj.StatusLabel.Text = obj.StatusLabel.Text + ...
+                    " (Históriu sa nepodarilo uložiť: " + err.message + ")";
+            end
+        end
+
+        function saveRandomMap(obj)
+            m = obj.Game.NormalMap;
+            stamp = datetime("now");
+            file = fullfile(obj.Root, "maps", "standard", ...
+                "nahodna_" + string(stamp, "yyyyMMdd_HHmmss") + ".json");
+            oldName = m.Name;
+            m.Name = "Náhodná " + string(stamp, "d.M. HH:mm");
+            try
+                m.save(file);                       % zdedené zo StandardMap
+                obj.StatusLabel.Text = "Mapa uložená ako '" + m.Name + ...
+                    "'. Premenovať ju môžeš v editore.";
+            catch err
+                obj.StatusLabel.Text = "Mapu sa nepodarilo uložiť: " + err.message;
+            end
+            m.Name = oldName;
+            if ~isempty(obj.OnMapSaved)
+                obj.OnMapSaved();
+            end
+        end
+
         function buildUI(obj)
             obj.Fig = uifigure('Name', 'BattleGraph', 'Position', [100 100 1200 720], ...
                 'WindowButtonMotionFcn', @(~, ~) obj.onMouseMove());
@@ -120,7 +160,10 @@ classdef GameGUI < handle
             obj.StatusLabel = uilabel(side, 'Text', '', 'WordWrap', 'on', ...
                 'VerticalAlignment', 'top');
             obj.CursorLabel = uilabel(side, 'Text', '');
-            uibutton(side, 'Text', 'Nová hra', 'ButtonPushedFcn', @(~, ~) obj.newGame());
+            nb = uigridlayout(side, [1 2], 'Padding', 0);
+            uibutton(nb, 'Text', 'Nová hra', 'ButtonPushedFcn', @(~, ~) obj.newGame());
+            obj.SaveMapButton = uibutton(nb, 'Text', 'Uložiť mapu', ...
+                'ButtonPushedFcn', @(~, ~) obj.saveRandomMap());
             uibutton(side, 'Text', 'Zavrieť', 'ButtonPushedFcn', @(~, ~) delete(obj.Fig));
 
             obj.DefaultColor = obj.PhaseLabel.FontColor;   % farba podľa témy
@@ -133,6 +176,8 @@ classdef GameGUI < handle
             if isa(obj.Game.NormalMap, "RandomMap")
                 obj.Game.NormalMap.generate(GameGUI.RandomObstacles);
             end
+            obj.SaveMapButton.Enable = matlab.lang.OnOffSwitchState( ...
+                isa(obj.Game.NormalMap, "RandomMap"));
             obj.Game.start();
             obj.LastExpr = ["", ""];
 
@@ -272,6 +317,9 @@ classdef GameGUI < handle
                 return
             end
             obj.StatusLabel.Text = GameGUI.describe(shooter, g.Log(end).Result, event);
+            if event == "gameover"
+                obj.saveHistory();
+            end
             pause(0.8);
             if ~isvalid(obj.Fig)
                 return

@@ -1,8 +1,4 @@
 classdef Game < handle
-    properties (Constant)
-        MaxHP = 3
-    end
-
     properties (SetAccess = private)
         Players (1,:) Player = Player.empty(1, 0)
         NormalMap                       % StandardMap / RandomMap
@@ -13,21 +9,25 @@ classdef Game < handle
         MissCount (1,1) double = 0
         Winner = []
         Log = struct([])
+        MaxHP (1,1) double = 3
     end
 
     methods
-        function obj = Game(players, normalMap, deathmatchFolder)
+        function obj = Game(players, normalMap, deathmatchFolder, maxHP)
             if isempty(dir(fullfile(deathmatchFolder, "*.json")))
                 error("Game:noDeathmatch", "V priečinku %s nie je žiadna deathmatch mapa.", deathmatchFolder);
             end
             obj.Players = players;
             obj.NormalMap = normalMap;
             obj.DeathmatchFolder = deathmatchFolder;
+            if nargin > 3
+                obj.MaxHP = maxHP;
+            end
         end
 
         function start(obj)
             for p = obj.Players
-                p.HP = Game.MaxHP;
+                p.HP = obj.MaxHP;
             end
             obj.Map = obj.NormalMap;
             obj.Map.placePlayers(obj.Players, 0);
@@ -36,6 +36,9 @@ classdef Game < handle
             obj.Winner = [];
             obj.Log = struct([]);
             obj.CurrentIndex = randi(2);
+            if obj.MaxHP == 1
+                obj.startDeathmatch();     % 1 : 1 hneď od začiatku
+            end
         end
 
         function p = currentPlayer(obj)

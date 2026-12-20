@@ -2,9 +2,9 @@ function main()
 root = fileparts(mfilename('fullpath'));
 addpath(root);
 
-fig = uifigure('Name', 'BattleGraph', 'Position', [300 300 380 390]);
-g = uigridlayout(fig, [8 2]);
-g.RowHeight = {40, 30, 30, 30, 30, 40, 36, 36};
+fig = uifigure('Name', 'BattleGraph', 'Position', [300 300 380 470]);
+g = uigridlayout(fig, [10 2]);
+g.RowHeight = {40, 30, 30, 30, 30, 30, 40, 36, 36, 36};
 g.ColumnWidth = {110, '1x'};
 
 title = uilabel(g, 'Text', 'BattleGraph', 'FontSize', 24, ...
@@ -18,25 +18,25 @@ name2 = uieditfield(g, 'text', 'Value', 'Hráč 2');
 uilabel(g, 'Text', 'Mapa:');
 mapDrop = uidropdown(g, 'Items', {'Náhodná mapa'});
 refreshMaps();
+uilabel(g, 'Text', 'Životy (HP):');
+hpDrop = uidropdown(g, 'Items', {'1 (rovno deathmatch)', '2', '3', '4', '5'}, ...
+    'ItemsData', 1:5, 'Value', 3);
 uilabel(g, 'Text', 'Náhľad dráhy:');
 previewDrop = uidropdown(g, ...
     'Items', {'Ľahký (celá dráha)', 'Normálny (začiatok)', 'Ťažký (žiadny)'}, ...
     'ItemsData', [Inf 5 0], 'Value', 5);
 
-playBtn = uibutton(g, 'Text', 'Hrať', 'FontWeight', 'bold', ...
-    'ButtonPushedFcn', @(~, ~) startGame());
-playBtn.Layout.Row = 6;
-playBtn.Layout.Column = [1 2];
+addButton(7, 'Hrať', @(~, ~) startGame(), 'bold');
+addButton(8, 'Editor máp', @(~, ~) MapEditor(root, @refreshMaps), 'normal');
+addButton(9, 'História zápasov', ...
+    @(~, ~) HistoryViewer(MatchHistory(fullfile(root, "data"))), 'normal');
+addButton(10, 'Nápoveda', @(~, ~) GameGUI.showHelp(), 'normal');
 
-editorBtn = uibutton(g, 'Text', 'Editor máp', ...
-    'ButtonPushedFcn', @(~, ~) MapEditor(root, @refreshMaps));
-editorBtn.Layout.Row = 7;
-editorBtn.Layout.Column = [1 2];
-
-helpBtn = uibutton(g, 'Text', 'Nápoveda', ...
-    'ButtonPushedFcn', @(~, ~) GameGUI.showHelp());
-helpBtn.Layout.Row = 8;
-helpBtn.Layout.Column = [1 2];
+    function addButton(row, text, callback, weight)
+        b = uibutton(g, 'Text', text, 'FontWeight', weight, 'ButtonPushedFcn', callback);
+        b.Layout.Row = row;
+        b.Layout.Column = [1 2];
+    end
 
     function refreshMaps()
         if ~isvalid(fig)
@@ -54,7 +54,8 @@ helpBtn.Layout.Column = [1 2];
             return
         end
         try
-            GameGUI(root, names, string(mapDrop.Value), previewDrop.Value);
+            GameGUI(root, names, string(mapDrop.Value), HP = hpDrop.Value, ...
+                PreviewLength = previewDrop.Value, OnMapSaved = @refreshMaps);
         catch err
             uialert(fig, err.message, 'Chyba');
         end
