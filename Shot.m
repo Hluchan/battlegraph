@@ -26,7 +26,8 @@ classdef Shot < handle
                 obj.Func = str2func(['@(x) ' code]);
                 obj.Func(0:0.5:1);
             catch
-                error("Shot:syntax", "Výraz sa nedá vyhodnotiť: %s", obj.Expression);
+                error("Shot:syntax", "Výraz sa nedá vyhodnotiť: %s. " + ...
+                    "Skontroluj zátvorky a násobenie (2*x, nie 2x).", obj.Expression);
             end
         end
 

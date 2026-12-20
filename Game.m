@@ -46,23 +46,19 @@ classdef Game < handle
             p = obj.Players(3 - obj.CurrentIndex);
         end
 
+        function shot = preview(obj, expr)
+            % dráha bez vyhodnotenia ťahu (náhľad v GUI)
+            shot = obj.prepareShot(expr);
+        end
+
         function [shot, event] = fire(obj, expr)
             % event: "relocate" | "deathmatch" | "closer" | "gameover" | "none"
             if obj.Phase == "over"
                 error("Game:over", "Hra už skončila.");
             end
             shooter = obj.currentPlayer();
-            target = obj.opponent();
             phaseBefore = obj.Phase;
-
-            direction = sign(target.X - shooter.X);
-            if direction == 0
-                direction = 1;
-            end
-
-            shot = Shot(expr);   % zlý výraz -> chyba, ťah sa nespotrebuje
-            shot.computePath(shooter, direction, obj.Map.Obstacles, obj.Players, ...
-                obj.Map.XLim, obj.Map.YLim);
+            shot = obj.prepareShot(expr);   % zlý výraz -> chyba, ťah sa nespotrebuje
 
             if isa(shot.Target, "Player")
                 result = "hit";
@@ -91,6 +87,18 @@ classdef Game < handle
     end
 
     methods (Access = private)
+        function shot = prepareShot(obj, expr)
+            shooter = obj.currentPlayer();
+            target = obj.opponent();
+            direction = sign(target.X - shooter.X);
+            if direction == 0
+                direction = 1;
+            end
+            shot = Shot(expr);
+            shot.computePath(shooter, direction, obj.Map.Obstacles, obj.Players, ...
+                obj.Map.XLim, obj.Map.YLim);
+        end
+
         function event = resolveHit(obj, shooter, target)
             target.takeHit();
             if ~target.IsAlive

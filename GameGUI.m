@@ -1,13 +1,23 @@
 classdef GameGUI < handle
     properties (Constant)
-        AnimPoints = 15     % bodov dráhy na jeden snímok animácie
+        AnimPoints = 15       % bodov dráhy na jeden snímok animácie
         RandomObstacles = 8
+        PreviewLength = 5     % dĺžka náhľadu dráhy
+        % {popis tlačidla, vkladaný text}, poradie po riadkoch (5 v riadku)
+        Builder = { ...
+            "sin", "sin(";  "cos", "cos(";  "tan", "tan(";  "exp", "exp(";  "log", "log(";
+            "sqrt", "sqrt(";  "abs", "abs(";  "π", "pi";  "x", "x";  "^", "^";
+            "7", "7";  "8", "8";  "9", "9";  "/", "/";  "(", "(";
+            "4", "4";  "5", "5";  "6", "6";  "*", "*";  ")", ")";
+            "1", "1";  "2", "2";  "3", "3";  "−", "-";  "⌫", "<BS>";
+            "0", "0";  ".", ".";  "+", "+";  "C", "<CLR>"}
     end
 
     properties (SetAccess = private)
         Game
         Root (1,1) string
         LastExpr (1,2) string = ["", ""]   % posledný výraz každého hráča
+        Busy (1,1) logical = false         % prebieha animácia
         Fig
         Ax
         PhaseLabel
@@ -15,6 +25,7 @@ classdef GameGUI < handle
         ExprField
         FireButton
         StatusLabel
+        PreviewLine = []
         DefaultColor
     end
 
@@ -32,20 +43,32 @@ classdef GameGUI < handle
 
     methods (Access = private)
         function buildUI(obj)
-            obj.Fig = uifigure('Name', 'BattleGraph', 'Position', [100 100 1200 700]);
+            obj.Fig = uifigure('Name', 'BattleGraph', 'Position', [100 100 1200 720]);
             g = uigridlayout(obj.Fig, [1 2]);
-            g.ColumnWidth = {'1x', 280};
+            g.ColumnWidth = {'1x', 300};
 
             obj.Ax = uiaxes(g);
             obj.Ax.Toolbar.Visible = 'off';
             disableDefaultInteractivity(obj.Ax);
 
-            side = uigridlayout(g, [8 1]);
-            side.RowHeight = {30, 30, 22, 30, 40, '1x', 40, 40};
+            side = uigridlayout(g, [9 1]);
+            side.RowHeight = {30, 30, 22, 30, 210, 40, '1x', 36, 36};
             obj.PhaseLabel = uilabel(side, 'FontWeight', 'bold');
             obj.TurnLabel = uilabel(side, 'FontSize', 16, 'FontWeight', 'bold');
             uilabel(side, 'Text', 'f(x) =');
-            obj.ExprField = uieditfield(side, 'text', 'Placeholder', 'napr. 0.1*x + sin(x)');
+            obj.ExprField = uieditfield(side, 'text', ...
+                'Placeholder', 'napr. 0.1*x + sin(x)', ...
+                'Tooltip', "Funkcie: sin cos tan exp log sqrt abs, konštanta pi. " + ...
+                           "Násobenie vždy cez *, napr. 2*x.", ...
+                'ValueChangingFcn', @(~, evt) obj.updatePreview(string(evt.Value)));
+
+            b = uigridlayout(side, [6 5], 'Padding', 0, 'RowSpacing', 4, 'ColumnSpacing', 4);
+            for i = 1:size(GameGUI.Builder, 1)
+                txt = GameGUI.Builder{i, 2};
+                uibutton(b, 'Text', GameGUI.Builder{i, 1}, ...
+                    'ButtonPushedFcn', @(~, ~) obj.onBuilder(txt));
+            end
+
             obj.FireButton = uibutton(side, 'Text', 'Vystreliť', 'FontWeight', 'bold', ...
                 'ButtonPushedFcn', @(~, ~) obj.onFire());
             obj.StatusLabel = uilabel(side, 'Text', '', 'WordWrap', 'on', ...
@@ -53,7 +76,7 @@ classdef GameGUI < handle
             uibutton(side, 'Text', 'Nová hra', 'ButtonPushedFcn', @(~, ~) obj.newGame());
             uibutton(side, 'Text', 'Zavrieť', 'ButtonPushedFcn', @(~, ~) delete(obj.Fig));
 
-            obj.DefaultColor = obj.PhaseLabel.FontColor;   % farba podľa témy (tmavá/svetlá)
+            obj.DefaultColor = obj.PhaseLabel.FontColor;   % farba podľa témy
         end
 
         function newGame(obj)
@@ -62,12 +85,59 @@ classdef GameGUI < handle
             end
             obj.Game.start();
             obj.LastExpr = ["", ""];
-            obj.StatusLabel.Text = "Nová hra. Začína " + obj.Game.currentPlayer().Name + ".";
+            obj.Busy = false;
+            obj.StatusLabel.Text = "Nová hra. Začína " + obj.Game.currentPlayer().Name + ...
+                ". Skús napr. 0.2*x, 3*sin(x/2) alebo x^2/20.";
             obj.FireButton.Enable = 'on';
             obj.redraw();
         end
 
+        function onBuilder(obj, txt)
+            if obj.Busy
+                return
+            end
+            v = string(obj.ExprField.Value);
+            switch txt
+                case "<BS>"
+                    v = extractBefore(v, max(strlength(v), 1));
+                case "<CLR>"
+                    v = "";
+                otherwise
+                    v = v + txt;
+            end
+            obj.ExprField.Value = v;
+            obj.updatePreview(v);
+            focus(obj.ExprField);
+        end
+
+        function updatePreview(obj, expr)
+            if ~isempty(obj.PreviewLine) && isvalid(obj.PreviewLine)
+                delete(obj.PreviewLine);
+            end
+            obj.PreviewLine = [];
+            if obj.Busy || obj.Game.Phase == "over" || strlength(strtrim(expr)) == 0
+                return
+            end
+            try
+                shot = obj.Game.preview(expr);
+            catch
+                return      % rozpísaný alebo neplatný výraz -> bez náhľadu
+            end
+            x = shot.XPath;
+            y = shot.YPath;
+            if numel(x) < 2
+                return
+            end
+            s = [0, cumsum(hypot(diff(x), diff(y)))];
+            keep = s <= GameGUI.PreviewLength;
+            obj.PreviewLine = plot(obj.Ax, x(keep), y(keep), '--', 'LineWidth', 1.5, ...
+                'Color', obj.Game.currentPlayer().Color);
+        end
+
         function onFire(obj)
+            if obj.Busy
+                return
+            end
             g = obj.Game;
             shooter = g.currentPlayer();
             idx = g.CurrentIndex;
@@ -80,9 +150,11 @@ classdef GameGUI < handle
             end
             obj.LastExpr(idx) = expr;
 
+            obj.Busy = true;
             obj.FireButton.Enable = 'off';
+            obj.updatePreview("");                 % zmaže náhľad
             obj.animate(shot, shooter.Color);
-            if ~isvalid(obj.Fig)          % okno zavreté počas animácie
+            if ~isvalid(obj.Fig)
                 return
             end
             obj.StatusLabel.Text = GameGUI.describe(shooter, g.Log(end).Result, event);
@@ -90,6 +162,7 @@ classdef GameGUI < handle
             if ~isvalid(obj.Fig)
                 return
             end
+            obj.Busy = false;
             obj.redraw();
             if g.Phase ~= "over"
                 obj.FireButton.Enable = 'on';
@@ -136,8 +209,9 @@ classdef GameGUI < handle
                 obj.TurnLabel.Text = "Na ťahu: " + cur.Name;
                 obj.TurnLabel.FontColor = cur.Color;
                 plot(obj.Ax, cur.X, cur.Y, 'o', 'MarkerSize', 22, ...
-                    'LineWidth', 2, 'Color', cur.Color);          % zvýraznenie hráča na ťahu
+                    'LineWidth', 2, 'Color', cur.Color);
                 obj.ExprField.Value = obj.LastExpr(g.CurrentIndex);
+                obj.updatePreview(obj.LastExpr(g.CurrentIndex));
             end
         end
     end
