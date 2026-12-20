@@ -23,6 +23,21 @@ classdef StandardMap < GameMap
             others = players(players ~= player);
             obj.placeOne(player, others);
         end
+        
+        function validate(obj)
+            % na mape musí byť miesto pre dvoch hráčov
+            dummy = [Player("A", 0, 0, [0 0 0]), Player("B", 0, 0, [0 0 0])];
+            try
+                obj.placePlayers(dummy, 0);
+            catch
+                error("StandardMap:full", "Na mape nie je dosť miesta pre dvoch hráčov.");
+            end
+        end
+
+        function save(obj, file)
+            obj.validate();
+            obj.writeJson(obj.baseStruct(), file);
+        end
     end
 
     methods (Static, Access = protected)

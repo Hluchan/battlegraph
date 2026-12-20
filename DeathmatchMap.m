@@ -5,34 +5,61 @@ classdef DeathmatchMap < GameMap
 
     methods
         function obj = DeathmatchMap(file)
+            if nargin == 0
+                obj.Name = "Nová deathmatch mapa";
+                return
+            end
             data = jsondecode(fileread(file));
             obj.loadBase(data);
-            obj.Steps = data.steps;
-            obj.validateSteps(file);
+            obj.Steps = reshape(data.steps, [], 4);   % aj pri jedinom kroku
+            obj.validate();
         end
 
         function placePlayers(obj, players, missCount)
-            % po poslednom kroku ostávajú hráči na mieste
             k = min(missCount + 1, size(obj.Steps, 1));
             players(1).X = obj.Steps(k, 1);
             players(1).Y = obj.Steps(k, 2);
             players(2).X = obj.Steps(k, 3);
             players(2).Y = obj.Steps(k, 4);
         end
-    end
 
-    methods (Access = private)
-        function validateSteps(obj, file)
+        function addStep(obj)
             if isempty(obj.Steps)
-                error("DeathmatchMap:steps", "Mapa %s nemá žiadne kroky.", file);
+                obj.Steps = [-20 0 20 0];
+            else
+                obj.Steps(end+1, :) = obj.Steps(end, :);   % kópia posledného kroku
+            end
+        end
+
+        function removeStep(obj, k)
+            obj.Steps(k, :) = [];
+        end
+
+        function setStepPlayer(obj, k, i, x, y)
+            if ~obj.isFree(x, y, 1)
+                error("DeathmatchMap:place", "Hráč nemôže stáť v prekážke ani mimo mapy.");
+            end
+            obj.Steps(k, 2*i-1:2*i) = [x y];
+        end
+
+        function validate(obj)
+            if isempty(obj.Steps)
+                error("DeathmatchMap:steps", "Mapa %s nemá žiadne kroky.", obj.Name);
             end
             for k = 1:size(obj.Steps, 1)
                 if ~obj.isFree(obj.Steps(k,1), obj.Steps(k,2), 1) || ...
                         ~obj.isFree(obj.Steps(k,3), obj.Steps(k,4), 1)
                     error("DeathmatchMap:steps", ...
-                        "Mapa %s: krok %d má hráča v prekážke alebo mimo mapy.", file, k);
+                        "Mapa %s: v kroku %d stojí hráč v prekážke alebo mimo mapy.", obj.Name, k);
                 end
             end
+        end
+
+        function save(obj, file)
+            obj.validate();
+            s = obj.baseStruct();
+            s.steps = obj.Steps;
+            obj.writeJson(s, file);
         end
     end
 end
